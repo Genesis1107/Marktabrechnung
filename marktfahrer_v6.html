@@ -10,7 +10,7 @@
 <link rel="manifest" href="manifest.json">
 <link rel="apple-touch-icon" href="icon-192.png">
 <link rel="icon" href="icon-192.png">
-<title>Marktfahrer · v6.91</title>
+<title>Marktfahrer · v6.92</title>
 <script src="https://cdn.jsdelivr.net/npm/@supabase/supabase-js@2"></script>
 <style>
 /* ── TOKENS ─────────────────────────────────────────────────── */
@@ -939,17 +939,23 @@ body.rolle-fahrer .admin-only { display: none !important; }
     </div>
     <div class="field">
       <label>Typ</label>
-      <select id="buch-typ">
+      <select id="buch-typ" onchange="buchTypGeaendert()">
         <option value="einnahme">Einnahme</option>
         <option value="ausgabe">Ausgabe</option>
+        <option value="umbuchung">Umbuchung (Bargeld an andere Kutsche)</option>
       </select>
     </div>
-    <div class="field">
+    <div class="field" id="buch-art-feld">
       <label>Zahlungsart</label>
       <select id="buch-art">
         <option value="ec">EC / Karte</option>
         <option value="bar">Bar</option>
       </select>
+    </div>
+    <div class="field" id="buch-ziel-feld" style="display:none;">
+      <label>Bargeld geht an Kutsche *</label>
+      <select id="buch-ziel"></select>
+      <p style="font-size:12px;color:var(--text);margin:6px 0 0;">Der Umsatz beider Kutschen bleibt unverändert. Nur der Bargeld-Bestand sinkt bei dieser Kutsche und steigt bei der Ziel-Kutsche.</p>
     </div>
     <div class="field">
       <label>Betrag (€) *</label>
@@ -1194,7 +1200,7 @@ const SUPA_URL = 'https://ebgljksgatvysgjjfyem.supabase.co';
 const SUPA_KEY = 'eyJhbGciOiJIUzI1NiIsInR5cCI6IkpXVCJ9.eyJpc3MiOiJzdXBhYmFzZSIsInJlZiI6ImViZ2xqa3NnYXR2eXNnampmeWVtIiwicm9sZSI6ImFub24iLCJpYXQiOjE3ODIzMjM3MzAsImV4cCI6MjA5Nzg5OTczMH0.O9q_ZRwAETCofkI_bulSXTsvbDi4057f6ig1-rRIXJE';
 
 // Einzige Quelle der Versionsnummer — bei jeder Änderung nur hier anpassen.
-const APP_VERSION = 'v6.91';
+const APP_VERSION = 'v6.92';
 
 // ── STATE ────────────────────────────────────────────────────
 let sb, currentUser, currentProfil;
@@ -1221,6 +1227,7 @@ let currentKasseTag  = null;
 let currentZaehlungId = null;   // id der geladenen Tageszählung (für Offline-Upsert)
 let currentEcBuchungId = null;  // id der EC-Buchung des Tages (für Offline-Upsert)
 let kasseOfflineTs   = null;    // gesetzt, wenn Kasse aus Cache gerendert wurde
+let kasseStaendeListe = [];     // Kutschen des geöffneten Markts (v6.92: Ziel-Auswahl und Anzeige bei Umbuchung)
 let activeNavTab     = 'maerkte';
 let activeMarktTab   = 'planung';
 let chronikInstanzId = null; // aktive Instanz im Chronik-Tab
@@ -3663,6 +3670,7 @@ async function renderKasseTab() {
 
   kasseOfflineTs = offline ? (ts || Date.now()) : null;
   const staende = paket.staende, alleZaehlungen = paket.zaehlungen, alleBuchungen = paket.buchungen;
+  kasseStaendeListe = staende || [];
 
   if (!staende || !staende.length) {
     wrap.innerHTML = `<div class="section"><div class="empty-state">
@@ -3676,7 +3684,8 @@ async function renderKasseTab() {
 
   for (const stand of staende) {
     const zaehlungen = (alleZaehlungen || []).filter(z => z.stand_id === stand.id);
-    const buchungen  = (alleBuchungen  || []).filter(b => b.stand_id === stand.id);
+    // v6.92: Umbuchungen erscheinen bei Quelle (stand_id) UND Ziel (ziel_stand_id)
+    const buchungen  = (alleBuchungen  || []).filter(b => b.stand_id === stand.id || b.ziel_stand_id === stand.id);
 
     const barUmsatz = (zaehlungen || []).reduce((s, z) => {
       if (z.modus === 'zaehlen') return s + ((z.ist_bestand_cent || 0) - (z.anfangsbestand_cent || 0));
@@ -3685,6 +3694,9 @@ async function renderKasseTab() {
     const ecEinnahmen = (buchungen || []).filter(b => b.typ === 'einnahme' && b.zahlungsart === 'ec').reduce((s, b) => s + (b.betrag_cent || 0), 0);
     const barAusgaben = (buchungen || []).filter(b => b.typ === 'ausgabe' && b.zahlungsart === 'bar').reduce((s, b) => s + (b.betrag_cent || 0), 0);
     const gesamtUmsatz = barUmsatz + ecEinnahmen;
+    // Umbuchungen verschieben nur Bargeld – sie fließen NICHT in den Umsatz (v6.92)
+    const umbAb = (buchungen || []).filter(b => b.typ === 'umbuchung' && b.stand_id === stand.id).reduce((s, b) => s + (b.betrag_cent || 0), 0);
+    const umbZu = (buchungen || []).filter(b => b.typ === 'umbuchung' && b.ziel_stand_id === stand.id).reduce((s, b) => s + (b.betrag_cent || 0), 0);
 
     html += `<div class="card" style="cursor:default;margin-bottom:14px;">
       <div class="card-row">
@@ -3710,8 +3722,8 @@ async function renderKasseTab() {
       ${!stand.abgeschlossen_am && istAdmin() ? `
       <hr class="divider">
       <h3>Marktabschluss</h3>
-      ${renderAbschlussVorschau(barUmsatz, barAusgaben, ecEinnahmen)}
-      <button class="btn btn-success btn-full" style="margin-top:10px;" onclick="doMarktabschluss('${stand.id}', ${barUmsatz}, ${barAusgaben})">
+      ${renderAbschlussVorschau(barUmsatz, barAusgaben, ecEinnahmen, umbAb, umbZu)}
+      <button class="btn btn-success btn-full" style="margin-top:10px;" onclick="doMarktabschluss('${stand.id}', ${barUmsatz}, ${barAusgaben}, ${umbAb - umbZu})">
         ✓ Kasse stimmt – Abschluss bestätigen
       </button>` : ''}
     </div>`;
@@ -3724,21 +3736,37 @@ async function renderKasseTab() {
 // Buchungsliste je Kutsche. Bis v6.51 gab es nur Summen-Chips – damit
 // waren Fehleingaben (falscher EC-Betrag, versehentliche Ausgabe) nicht
 // korrigierbar. Löschen = Soft-Delete, offline-fähig über die Outbox.
+// Name einer Kutsche des geöffneten Markts (v6.92, für Umbuchungs-Anzeige)
+function kutscheName(id) {
+  const s = (kasseStaendeListe || []).find(x => x.id === id);
+  return s ? s.bezeichnung : 'andere Kutsche';
+}
+
 function renderBuchungenListe(buchungen, stand) {
   if (!buchungen.length) return '<p style="color:var(--text3);font-size:13px;">Noch keine Buchungen.</p>';
   const ro = marktReadonly();
   return buchungen.map(b => {
-    const ausgabe = b.typ === 'ausgabe';
+    const umb = b.typ === 'umbuchung';
+    // Umbuchung: aus Sicht dieser Kutsche ausgehend (Quelle) oder eingehend (Ziel)
+    const umbAus = umb && b.stand_id === stand.id;
+    const ausgabe = b.typ === 'ausgabe' || umbAus;
     const art = b.zahlungsart === 'ec' ? 'EC' : 'Bar';
+    let titel;
+    if (umb) {
+      const gegen = kutscheName(umbAus ? b.ziel_stand_id : b.stand_id);
+      titel = '🔁 ' + (umbAus ? 'an ' : 'von ') + esc(gegen) + (b.bezeichnung ? ' · ' + esc(b.bezeichnung) : '');
+    } else {
+      titel = (ausgabe ? '➖' : '➕') + ' ' + esc(b.bezeichnung || (ausgabe ? 'Ausgabe' : 'Einnahme'));
+    }
     return `<div style="display:flex;align-items:center;padding:8px 0;border-bottom:1px solid var(--border);">
       <div style="flex:1;min-width:0;">
         <div style="font-size:13px;color:var(--text);white-space:nowrap;overflow:hidden;text-overflow:ellipsis;">
-          ${ausgabe ? '➖' : '➕'} ${esc(b.bezeichnung || (ausgabe ? 'Ausgabe' : 'Einnahme'))}
+          ${titel}
         </div>
-        <div style="font-size:11px;color:var(--text3);margin-top:2px;">${dateFmt(b.datum)} · ${art}</div>
+        <div style="font-size:11px;color:var(--text3);margin-top:2px;">${dateFmt(b.datum)} · ${umb ? 'Umbuchung (Bar)' : art}</div>
       </div>
       <span style="font-size:15px;font-weight:600;margin-right:8px;color:${ausgabe ? 'var(--text2)' : 'var(--text)'};">
-        ${ausgabe ? '– ' : ''}${eur(b.betrag_cent || 0)}
+        ${ausgabe ? '– ' : (umb ? '+ ' : '')}${eur(b.betrag_cent || 0)}
       </span>
       ${ro ? '' : `<button class="btn btn-sm" style="padding:4px 8px;" onclick="deleteBuchung('${b.id}')">✕</button>`}
     </div>`;
@@ -3847,17 +3875,20 @@ function toggleStueckelung(zid, standId, datum) {
   }
 }
 
-function renderAbschlussVorschau(barUmsatz, barAusgaben, ecEinnahmen) {
-  const abgabe = barUmsatz - barAusgaben;
+function renderAbschlussVorschau(barUmsatz, barAusgaben, ecEinnahmen, umbAb = 0, umbZu = 0) {
+  const abgabe = barUmsatz - barAusgaben - umbAb + umbZu;
   return `<div style="background:var(--bg3);border-radius:var(--radius);padding:12px;margin-top:8px;">
     <div class="abschluss-row"><span class="abschluss-label">Bar-Umsatz gesamt</span><span class="abschluss-val">${eur(barUmsatz)}</span></div>
     <div class="abschluss-row"><span class="abschluss-label">– Bar-Ausgaben</span><span class="abschluss-val red">– ${eur(barAusgaben)}</span></div>
+    ${umbAb ? `<div class="abschluss-row"><span class="abschluss-label">– Umbuchung an andere Kutsche</span><span class="abschluss-val red">– ${eur(umbAb)}</span></div>` : ''}
+    ${umbZu ? `<div class="abschluss-row"><span class="abschluss-label">+ Umbuchung von anderer Kutsche</span><span class="abschluss-val">+ ${eur(umbZu)}</span></div>` : ''}
     <div class="abschluss-row" style="border:none;padding-top:8px;"><span class="abschluss-label" style="font-weight:700;">= Abgabe-Betrag</span><span class="abschluss-val green" style="font-size:17px;">${eur(abgabe)}</span></div>
   </div>`;
 }
 
-async function doMarktabschluss(standId, barUmsatz, barAusgaben) {
-  const abgabe = barUmsatz - barAusgaben;
+async function doMarktabschluss(standId, barUmsatz, barAusgaben, umbSaldo = 0) {
+  // umbSaldo = Umbuchungen hinaus − Umbuchungen herein (v6.92)
+  const abgabe = barUmsatz - barAusgaben - umbSaldo;
   if (!(await confirmMed(`Abgabe-Betrag: ${eur(abgabe)}\n\nDies sperrt die Kasse für diesen Stand.`, {titel:'Marktabschluss', ja:'Abschließen'}))) return;
   const now = new Date().toISOString();
   const { error } = await sb.from('stand').update({
@@ -4306,7 +4337,24 @@ function openNeueBuchungModal(instanzId, standId) {
   el('buch-art').value    = 'ec';
   el('buch-betrag').value = '';
   el('buch-bez').value    = '';
+  // Umbuchung nur anbieten, wenn es eine zweite, offene Kutsche gibt (v6.92)
+  const hatZiel = (kasseStaendeListe || []).some(s => s.id !== standId && !s.abgeschlossen_am);
+  const umbOpt = el('buch-typ').querySelector('option[value="umbuchung"]');
+  if (umbOpt) umbOpt.disabled = !hatZiel;
+  buchTypGeaendert();
   openModal('modal-neue-buchung');
+}
+
+// Typ-Wechsel im Buchungsdialog: Umbuchung ersetzt die Zahlungsart durch die Ziel-Kutsche (v6.92)
+function buchTypGeaendert() {
+  const umb = el('buch-typ').value === 'umbuchung';
+  el('buch-art-feld').style.display  = umb ? 'none' : '';
+  el('buch-ziel-feld').style.display = umb ? '' : 'none';
+  if (umb) {
+    el('buch-art').value = 'bar';
+    const andere = (kasseStaendeListe || []).filter(s => s.id !== _modalBuchungStandId && !s.abgeschlossen_am);
+    el('buch-ziel').innerHTML = andere.map(s => `<option value="${s.id}">${esc(s.bezeichnung)}</option>`).join('');
+  }
 }
 
 async function saveBuchung() {
@@ -4314,18 +4362,26 @@ async function saveBuchung() {
   const betrag = parseFloat(el('buch-betrag').value) || 0;
   const datum  = el('buch-datum').value || isoToday();
   if (!betrag) { toast('Betrag fehlt', 'err'); return; }
+  const typ  = el('buch-typ').value;
+  const ziel = typ === 'umbuchung' ? el('buch-ziel').value : '';
+  if (typ === 'umbuchung') {
+    if (betrag < 0) { toast('Betrag der Umbuchung muss positiv sein', 'err'); return; }
+    if (!_modalBuchungStandId) { toast('Umbuchung braucht eine Quell-Kutsche', 'err'); return; }
+    if (!ziel) { toast('Ziel-Kutsche fehlt', 'err'); return; }
+  }
   const now = new Date().toISOString();
   const payload = {
     id: uuid(),
     event_instanz_id: _modalBuchungInstanzId,
     stand_id: _modalBuchungStandId || null,
     datum,
-    typ: el('buch-typ').value,
-    zahlungsart: el('buch-art').value,
+    typ,
+    zahlungsart: typ === 'umbuchung' ? 'bar' : el('buch-art').value,
     betrag_cent: Math.round(betrag * 100),
     bezeichnung: el('buch-bez').value || '',
     erstellt_am: now, geaendert_am: now,
   };
+  if (ziel) payload.ziel_stand_id = ziel;   // nur bei Umbuchung (v6.92)
   const res = await dbSchreib('buchung', payload);
   if (res.error) { toast('Fehler: ' + res.error.message, 'err'); return; }
   ocEcho('buchung', payload);
