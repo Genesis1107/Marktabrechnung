@@ -347,6 +347,13 @@ mark { background:var(--gold); color:var(--bg); padding:0 2px; border-radius:2px
       <p>Und wenn du umbenennst: Denk an den <strong>Vorjahres-Markt</strong>. Die Bestellvorlage findet das Vorjahr über den Kutschen-Namen &ndash; heißt die Kutsche dort noch anders, bekommst du keine Vorlage mehr angeboten.</p>
     </div>
     <div class="box box-info">
+      <div class="box-t">📈 Chronik &ndash; Vergleich mit Vorjahren</div>
+      <p>Im Reiter <strong>Chronik</strong> steht oben ein Block <strong>„Vergleich mit Vorjahren“</strong>. Die Kurve zeigt, wie der Umsatz über den Markt hinweg anwächst &ndash; das gewählte Jahr in Gold, die Vorjahre in Farbe. Über die <strong>Jahres-Chips</strong> darunter schaltest du Vorjahre zu oder ab; das gewählte Jahr bleibt immer sichtbar.</p>
+      <p>Mit <strong>Kalendertag</strong> liegen die Kurven nach Datum übereinander (der 17.12. gegen den 17.12.), mit <strong>Markttag</strong> nach Zählung (Tag 25 gegen Tag 25). Die Tabelle darunter nennt den Stand zum gleichen Tag, die Abweichung in Prozent und den Endumsatz bis 23.12.</p>
+      <p>Verglichen wird immer nur <strong>bis zum 23.12.</strong>, damit auch Jahre fair dastehen, in denen der Markt länger lief. Ein <strong>¹</strong> hinter dem Jahr heißt: damals hatten wir nur eine Bude, erst ab 2022 waren es zwei.</p>
+      <p>Für die älteren Jahre liegt nur der <strong>Tagesumsatz</strong> (Bar und EC zusammen) vor. Dort fehlt die Aufteilung in Bar und EC, deshalb blendet die Chronik diese Teile für solche Jahre aus. Das PDF der Chronik enthält den Vergleichsblock nicht.</p>
+    </div>
+    <div class="box box-info">
       <div class="box-t">🛒 Meine Aufgaben</div>
       <p>Über den Aufgaben findest du einen festen Block mit den <strong>drei Aufgaben, die du selbst erledigst</strong> &ndash; über den ganzen Marktverlauf hinweg:</p>
       <ul>
@@ -416,11 +423,13 @@ mark { background:var(--gold); color:var(--bg); padding:0 2px; border-radius:2px
     <ul>
       <li><strong>EC-Einnahme</strong> &ndash; fließt in den Markt-Umsatz ein, ist aber kein Bargeld in der Kasse.</li>
       <li><strong>Barausgabe</strong> &ndash; mindert den Betrag, den du am Ende abgibst.</li>
+      <li><strong>Umbuchung</strong> &ndash; verschiebt Bargeld von einer Kutsche zur anderen, zum Beispiel wenn eine Kasse von der anderen Kutsche mitgezählt wurde. Der <strong>Umsatz bleibt bei beiden Kutschen gleich</strong>, nur der Bargeld-Bestand (Abgabe-Betrag) sinkt bei der einen und steigt bei der anderen.</li>
     </ul>
     <div class="shot" data-shot="ec-buchungen">
       <img src="anleitung-bilder/06-ec-buchungen.jpg" alt="Buchung erfassen mit Typ, Zahlungsart und Betrag" loading="lazy" onclick="zoomBild(this)">
     </div>
     <p>Das <strong>Datum</strong> steht beim ersten Öffnen auf dem heutigen Tag, wenn heute ein Markttag ist &ndash; sonst auf dem <strong>letzten Markttag</strong>. Danach merkt sich die App je Markt den zuletzt gebuchten Tag: Trägst du mehrere Kartenumsätze für denselben Tag nach, bleibt das Datum stehen und muss nicht jedes Mal neu gestellt werden.</p>
+    <p>Eine <strong>Umbuchung</strong> legst du bei der Kutsche an, die das Geld abgibt: Typ <em>Umbuchung</em> wählen, die Ziel-Kutsche auswählen und den Betrag eintragen. Sie erscheint bei beiden Kutschen in der Liste (&bdquo;an &hellip;&ldquo; bzw. &bdquo;von &hellip;&ldquo;). Löschst du sie über das <strong>✕</strong>, verschwindet sie bei beiden.</p>
     <p>Jede Buchung erscheint in einer <strong>Liste je Kutsche</strong>. Ein Fehler ist kein Problem: Über das <strong>✕</strong> entfernst du eine Buchung wieder (sie wird nur als gelöscht markiert, nie hart entfernt).</p>
   </section>
 
@@ -498,7 +507,7 @@ mark { background:var(--gold); color:var(--bg); padding:0 2px; border-radius:2px
     <div class="shot" data-shot="saison">
       <img src="anleitung-bilder/09-saison.jpg" alt="Saison-Tab mit Kennzahlen Märkte, Tage und Umsatz" loading="lazy" onclick="zoomBild(this)">
     </div>
-    <p>Der <strong>Markt-Umsatz</strong> setzt sich zusammen aus allen Bar-Tagesumsätzen plus den EC-Einnahmen &ndash; über alle Kutschen und Tage des Marktes.</p>
+    <p>Der <strong>Markt-Umsatz</strong> setzt sich zusammen aus allen Bar-Tagesumsätzen plus den EC-Einnahmen &ndash; über alle Kutschen und Tage des Marktes. Bei Märkten aus dem <strong>Archiv</strong> (zum Beispiel Köln 2014 bis 2024) steht der übernommene Gesamtumsatz; sie erscheinen als eigene Jahres-Tabs.</p>
     <div class="box box-info">
       <div class="box-t">⏱ Stunden erfassen</div>
       <p>Im <strong>Stunden</strong>-Bereich wählst du oben erst die <strong>Saison</strong>, dann den Markt &ndash; über das <strong>Suchfeld</strong> daneben findest du ihn schneller, als durch die ganze Liste zu blättern. Darunter steht, wie viele Märkte gerade zur Auswahl stehen.</p>
@@ -571,6 +580,8 @@ mark { background:var(--gold); color:var(--bg); padding:0 2px; border-radius:2px
     <p>Prüfe zuerst das Netz und den Sync-Status oben. Im Funkloch zeigt die App gecachte Daten; Bereiche ohne Offline-Fähigkeit (Bestellung, Chronik) bleiben leer, bis wieder Netz da ist &ndash; die Restzählung ausgenommen, sofern der Markt vorgemerkt wurde.</p>
     <h3>Ich habe mich vertippt</h3>
     <p>Buchungen entfernst du über das ✕. Kassenzählungen überschreibst du, indem du sie neu speicherst &ndash; pro Kutsche und Tag gibt es genau eine Zählung.</p>
+    <h3>Warum fehlen bei älteren Jahren Bar und EC?</h3>
+    <p>Aus den Jahren vor der App liegt nur der Tagesumsatz vor (Bar + EC zusammen). Die Aufteilung gibt es erst für Märkte, die in der App abgerechnet wurden.</p>
     <h3>Ich sehe einen Markt nicht</h3>
     <p>Sichtbarkeit hängt an deiner Zuteilung und Rolle. Wende dich an Andy, wenn dir ein Markt fehlt, den du brauchst.</p>
     <h3>Was mache ich vor der Abfahrt zum Markt?</h3>

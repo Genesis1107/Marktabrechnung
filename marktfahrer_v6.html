@@ -10,7 +10,7 @@
 <link rel="manifest" href="manifest.json">
 <link rel="apple-touch-icon" href="icon-192.png">
 <link rel="icon" href="icon-192.png">
-<title>Marktfahrer · v6.92</title>
+<title>Marktfahrer · v6.93</title>
 <script src="https://cdn.jsdelivr.net/npm/@supabase/supabase-js@2"></script>
 <style>
 /* ── TOKENS ─────────────────────────────────────────────────── */
@@ -538,6 +538,23 @@ body.rolle-fahrer .admin-only { display: none !important; }
 .chr-jahr-tabs { display: flex; gap: 6px; flex-wrap: wrap; margin-bottom: 14px; }
 .chr-jahr-btn { padding: 5px 14px; border-radius: 20px; border: 1px solid var(--border); background: var(--bg3); color: var(--text2); font-size: 13px; font-weight: 500; cursor: pointer; transition: all .15s; }
 .chr-jahr-btn.active { background: var(--gold); border-color: var(--gold2); color: var(--bg); font-weight: 700; }
+/* Vergleich mit Vorjahren (v6.93) – eigene Klassen, damit exportChronikPDF() .chr-jahr-btn.active eindeutig findet */
+.chr-vgl-modus { display: flex; gap: 6px; margin-bottom: 8px; }
+.chr-vgl-btn { padding: 4px 12px; border-radius: 16px; border: 1px solid var(--border); background: var(--bg3); color: var(--text2); font-size: 12px; cursor: pointer; }
+.chr-vgl-btn.active { background: var(--gold); border-color: var(--gold2); color: var(--bg); font-weight: 700; }
+.chr-vgl-chips { display: flex; flex-wrap: wrap; gap: 6px; margin: 8px 0; }
+.chr-vgl-chip { display: inline-flex; align-items: center; gap: 5px; padding: 3px 10px; border-radius: 14px; border: 1px solid var(--border); background: var(--bg3); color: var(--text); font-size: 12px; cursor: pointer; }
+.chr-vgl-chip.aus { opacity: .4; }
+.chr-vgl-chip.fix { cursor: default; border-color: var(--gold); }
+.chr-vgl-dot { width: 9px; height: 9px; border-radius: 50%; display: inline-block; }
+.chr-vgl-svg { width: 100%; height: auto; display: block; }
+.chr-vgl-tbl { width: 100%; border-collapse: collapse; font-size: 13px; margin-top: 10px; }
+.chr-vgl-tbl th { font-size: 9px; letter-spacing: 1px; text-transform: uppercase; color: var(--text3); text-align: right; padding: 3px 4px; border-bottom: 1px solid var(--border); font-weight: 600; }
+.chr-vgl-tbl td { padding: 6px 4px; border-bottom: 1px solid var(--border); text-align: right; color: var(--text); }
+.chr-vgl-tbl th:first-child, .chr-vgl-tbl td:first-child { text-align: left; }
+.chr-vgl-tbl tr.ref td { color: var(--gold2); font-weight: 700; }
+.chr-vgl-pos { color: var(--green2); } .chr-vgl-neg { color: var(--red2); }
+.chr-vgl-fuss { font-size: 11px; color: var(--text3); margin-top: 8px; line-height: 1.5; }
 /* KPI 2×2 Grid */
 .kpi-grid { display: grid; grid-template-columns: 1fr 1fr; gap: 10px; margin-bottom: 12px; }
 .kpi-card { background: var(--surface); border: 1px solid var(--border); border-top: 3px solid var(--gold); border-radius: var(--radius); padding: 12px 14px; }
@@ -1200,7 +1217,7 @@ const SUPA_URL = 'https://ebgljksgatvysgjjfyem.supabase.co';
 const SUPA_KEY = 'eyJhbGciOiJIUzI1NiIsInR5cCI6IkpXVCJ9.eyJpc3MiOiJzdXBhYmFzZSIsInJlZiI6ImViZ2xqa3NnYXR2eXNnampmeWVtIiwicm9sZSI6ImFub24iLCJpYXQiOjE3ODIzMjM3MzAsImV4cCI6MjA5Nzg5OTczMH0.O9q_ZRwAETCofkI_bulSXTsvbDi4057f6ig1-rRIXJE';
 
 // Einzige Quelle der Versionsnummer — bei jeder Änderung nur hier anpassen.
-const APP_VERSION = 'v6.92';
+const APP_VERSION = 'v6.93';
 
 // ── STATE ────────────────────────────────────────────────────
 let sb, currentUser, currentProfil;
@@ -6266,6 +6283,12 @@ async function vorlageLoeschen(id, name) {
 // ── CHRONIK DASHBOARD ─────────────────────────────────────────
 const WD = ['So','Mo','Di','Mi','Do','Fr','Sa'];
 
+// Gesamtumsatz einer Chronik-Datenbasis: Kassenjahre = Bar + EC, Archivjahre = nur Gesamtwert (v6.93)
+function chrSumme(d) {
+  if (!d) return 0;
+  return d.nurGesamt ? (d.summe || 0) : (d.barGesamt || 0) + (d.ecGesamt || 0);
+}
+
 async function renderChronikTab() {
   const wrap = el('tab-content-chronik');
   wrap.innerHTML = '<div class="section"><div class="spinner"></div></div>';
@@ -6273,7 +6296,7 @@ async function renderChronikTab() {
   if (!templateId) { wrap.innerHTML = '<div class="section"><p style="color:var(--text3)">Kein Template.</p></div>'; return; }
   const { data: alleInstanzen } = await sb
     .from('event_instanz')
-    .select('id, saison_jahr, start_datum, end_datum, start_datum_2, end_datum_2, zeitraeume, name, notiz, dauer_tage')
+    .select('id, saison_jahr, status, start_datum, end_datum, start_datum_2, end_datum_2, zeitraeume, name, notiz, dauer_tage')
     .eq('template_id', templateId).is('geloescht_am', null)
     .order('saison_jahr', { ascending: false });
   if (!chronikInstanzId || !alleInstanzen?.find(i => i.id === chronikInstanzId))
@@ -6307,8 +6330,13 @@ async function renderChronikTab() {
     if (inst.id === chronikInstanzId) dat = datAkt;
     else if (inst.id === prevInst?.id) dat = datPrev;
     else dat = datOther[otherInst.findIndex(o => o.id === inst.id)];
-    return { jahr: inst.saison_jahr, tage: inst.dauer_tage || dat?.tage.length || 0, gesamt: dat ? dat.barGesamt + dat.ecGesamt : 0 };
+    return { jahr: inst.saison_jahr, tage: inst.dauer_tage || dat?.tage.length || 0, gesamt: chrSumme(dat) };
   });
+  // Vergleich mit Vorjahren (v6.93): alle Tageswerte liegen schon geladen vor
+  const datMap = { [chronikInstanzId]: datAkt };
+  if (prevInst) datMap[prevInst.id] = datPrev;
+  otherInst.forEach((o, i) => { datMap[o.id] = datOther[i]; });
+  chronikVglSetze(alleInstanzen, datMap);
   // Besatzung (v6.84): nur für das angezeigte Jahr laden – die Trendjahre
   // brauchen sie nicht, sonst wären es N zusätzliche Abfragen.
   const besatzung = await ladeChronikBesatzung(chronikInstanzId);
@@ -6349,7 +6377,18 @@ async function ladeChronikDaten(instanzId) {
   const { data: staende } = await sb.from('stand').select('id, bezeichnung')
     .eq('event_instanz_id', instanzId).is('geloescht_am', null).order('bezeichnung');
   const standIds = (staende || []).map(s => s.id);
-  if (!standIds.length) return { tage: [], staende: [], barGesamt: 0, ecGesamt: 0 };
+  if (!standIds.length) {
+    // v6.93: Archivjahre (Excel-Import) haben keine Kutschen/Kassendaten – dann den
+    // Tagesgesamtumsatz aus umsatz_historie nehmen. Bar/EC-Aufteilung ist dort unbekannt.
+    const { data: hist } = await sb.from('umsatz_historie').select('datum, umsatz_cent')
+      .eq('event_instanz_id', instanzId).is('geloescht_am', null).order('datum');
+    if (hist && hist.length) {
+      const tageH = hist.map(h => ({ datum: h.datum, bar: 0, ec: 0, gesamt: h.umsatz_cent || 0 }));
+      return { tage: tageH, staende: [], barGesamt: 0, ecGesamt: 0, nurGesamt: true,
+               summe: tageH.reduce((a, t) => a + t.gesamt, 0) };
+    }
+    return { tage: [], staende: [], barGesamt: 0, ecGesamt: 0 };
+  }
   const [{ data: zaehl }, { data: buch }] = await Promise.all([
     sb.from('kassenzaehlung').select('datum,stand_id,modus,ist_bestand_cent,anfangsbestand_cent,tagesumsatz_bar_cent')
       .in('stand_id', standIds).is('geloescht_am', null).order('datum'),
@@ -6381,12 +6420,13 @@ async function ladeChronikDaten(instanzId) {
 }
 
 function renderChronikHTML(alleInstanzen, aktInst, datAkt, datPrev, prevInst, stundenMap, trendDaten, besatzung) {
-  const gesamt   = datAkt.barGesamt + datAkt.ecGesamt;
+  const nurG     = !!datAkt.nurGesamt;   // Archivjahr: nur Gesamtumsatz bekannt (v6.93)
+  const gesamt   = chrSumme(datAkt);
   const n        = datAkt.tage.length || 1;
   const ecAnteil = gesamt > 0 ? datAkt.ecGesamt / gesamt * 100 : 0;
-  const gesamtP  = datPrev ? datPrev.barGesamt + datPrev.ecGesamt : null;
+  const gesamtP  = datPrev ? chrSumme(datPrev) : null;
   const nP       = datPrev?.tage.length || 1;
-  const ecAntP   = gesamtP > 0 ? datPrev.ecGesamt / gesamtP * 100 : null;
+  const ecAntP   = (gesamtP > 0 && !datPrev.nurGesamt) ? datPrev.ecGesamt / gesamtP * 100 : null;
   const bestTag  = datAkt.tage.reduce((b,t) => t.gesamt > (b?.gesamt||0) ? t : b, null);
 
   function delta(curr, prev, isPercent) {
@@ -6416,7 +6456,9 @@ function renderChronikHTML(alleInstanzen, aktInst, datAkt, datPrev, prevInst, st
   '</div>';
 
   const barPct = gesamt > 0 ? Math.round(datAkt.barGesamt/gesamt*100) : 0;
-  const ecBlock = '<div class="chr-ec-block">'+
+  const ecBlock = nurG
+    ? '<div class="chr-block"><div class="chr-block-titel">Bar / EC</div><p style="font-size:13px;color:var(--text3);line-height:1.5;">Für diese Saison liegt nur der Gesamtumsatz (Bar + EC) vor – keine Aufteilung.</p></div>'
+    : '<div class="chr-ec-block">'+
     '<div class="chr-ec-row"><div><div class="kpi-label">EC-Anteil</div><div class="chr-ec-pct">'+ecAnteil.toFixed(1)+' %</div>'+delta(ecAnteil,ecAntP,true)+'</div>'+
     '<div style="text-align:right"><div class="kpi-label">Bar</div><div style="font-size:15px;font-weight:600">'+barPct+' %</div></div></div>'+
     '<div class="chr-ec-split-track"><div class="chr-ec-split-bar" style="width:'+barPct+'%;background:var(--gold)"></div><div class="chr-ec-split-bar" style="flex:1;background:var(--blue2)"></div></div>'+
@@ -6479,7 +6521,7 @@ function renderChronikHTML(alleInstanzen, aktInst, datAkt, datPrev, prevInst, st
         '<div class="chr-tag-wd">'+WD[d2.getDay()].toUpperCase()+(isBest?' ★':'')+'</div>'+
         '<div class="chr-tag-dat">'+datStr+'</div>'+
         '<div class="chr-tag-umsatz">'+betrag+'</div>'+
-        '<div class="chr-tag-ec">EC '+ecPct+' %</div></div>';
+        (nurG ? '' : '<div class="chr-tag-ec">EC '+ecPct+' %</div>')+'</div>';
     }).join('')+'</div></div>' : '';
 
   const maxTrend = Math.max(...trendDaten.map(t=>t.gesamt),1);
@@ -6503,13 +6545,14 @@ function renderChronikHTML(alleInstanzen, aktInst, datAkt, datPrev, prevInst, st
     // Jahr nur im PDF (span.jahr-pdf am Bildschirm ausgeblendet) → Bildschirm "Sa 12.07.", PDF "Sa 12.07.2025"
     const tag=WD[d2.getDay()]+' '+t.datum.slice(8,10)+'.'+t.datum.slice(5,7)+'.<span class="jahr-pdf">'+t.datum.slice(0,4)+'</span>'+(isBest?' ★':'');
     return '<tr><td>'+tag+'</td>'+
-      '<td>'+nf(g)+'</td><td>'+nf(t.bar)+'</td><td>'+nf(t.ec)+'</td><td>'+ep+'%</td></tr>';
+      (nurG ? '<td>'+nf(g)+'</td></tr>'
+            : '<td>'+nf(g)+'</td><td>'+nf(t.bar)+'</td><td>'+nf(t.ec)+'</td><td>'+ep+'%</td></tr>');
   }).join('');
 
   const tabelleBlock = datAkt.tage.length ? '<div class="chr-block"><div class="chr-block-titel">Einzeltage</div>'+
-    '<table class="chr-tbl"><thead><tr><th>Tag</th><th>Umsatz<span class="eur-hd"> (€)</span></th><th>Bar<span class="eur-hd"> (€)</span></th><th>EC<span class="eur-hd"> (€)</span></th><th>EC&nbsp;%</th></tr></thead><tbody>'+
+    '<table class="chr-tbl"><thead><tr><th>Tag</th><th>Umsatz<span class="eur-hd"> (€)</span></th>'+(nurG ? '' : '<th>Bar<span class="eur-hd"> (€)</span></th><th>EC<span class="eur-hd"> (€)</span></th><th>EC&nbsp;%</th>')+'</tr></thead><tbody>'+
     tblRows+
-    '<tr><td>Gesamt</td><td>'+nf(gesamt)+'</td><td>'+nf(datAkt.barGesamt)+'</td><td>'+nf(datAkt.ecGesamt)+'</td><td>'+ecAnteil.toFixed(1)+'%</td></tr>'+
+    '<tr><td>Gesamt</td><td>'+nf(gesamt)+'</td>'+(nurG ? '' : '<td>'+nf(datAkt.barGesamt)+'</td><td>'+nf(datAkt.ecGesamt)+'</td><td>'+ecAnteil.toFixed(1)+'%</td>')+'</tr>'+
     '</tbody></table></div>' : '';
 
   const notizBlock = aktInst?.notiz ?
@@ -6520,7 +6563,160 @@ function renderChronikHTML(alleInstanzen, aktInst, datAkt, datPrev, prevInst, st
     '<h2 style="margin:0;">'+( aktInst?.name||currentInstanz?.event_template?.name||'Chronik')+'</h2>'+
     '<button class="chr-pdf-btn" style="width:auto;padding:7px 14px;" onclick="exportChronikPDF()">📜 PDF</button></div>'+
     '<div class="chr-jahr-tabs">'+jahrTabs+'</div>'+
-    kpi1+kpi2+ecBlock+besatzungBlock+stundenBlock+tageCards+trendBlock+tabelleBlock+notizBlock+'</div>';
+    kpi1+kpi2+chronikVglHTML()+ecBlock+besatzungBlock+stundenBlock+tageCards+trendBlock+tabelleBlock+notizBlock+'</div>';
+}
+
+// ── VERGLEICH MIT VORJAHREN (v6.93) ──────────────────────────
+// Kumulierter Umsatz je Saison bis 23.12. (Heumarkt-Jahre laufen länger – fairer
+// Vergleich nur bis zum gemeinsamen Marktende). Zwei Achsen: gleicher Kalendertag
+// oder gleicher Markttag. Rein rechnerisch aus den schon geladenen Tageswerten.
+let chronikVglDaten = [];     // [{id, jahr, status, einBude, tage:[{datum,gesamt}]}]
+let chronikVglModus = 'kal';  // 'kal' | 'tag'
+let chronikVglAus   = null;   // Set der gewählten Instanz-IDs
+let chronikVglRef   = null;   // Referenzjahr, für das die Auswahl berechnet wurde
+const CHR_VGL_FARBEN = ['var(--blue2)','var(--green2)','var(--red2)','var(--amber2)','var(--gold3)','var(--text2)','var(--text3)','var(--border2)'];
+
+function chronikVglSetze(alleInstanzen, datMap) {
+  chronikVglDaten = alleInstanzen.map(inst => ({
+    id: inst.id, jahr: inst.saison_jahr, status: inst.status,
+    einBude: /1 Bude/i.test(inst.notiz || ''),
+    tage: (datMap[inst.id]?.tage || []).map(t => ({ datum: t.datum, gesamt: t.gesamt })),
+  }));
+  if (chronikVglRef !== chronikInstanzId || !chronikVglAus) {
+    // Standard: Referenzjahr + die 4 zeitlich nächsten Jahre mit Daten
+    const ref = chronikVglDaten.find(d => d.id === chronikInstanzId);
+    const rj  = ref?.jahr || 0;
+    const nah = chronikVglDaten.filter(d => d.id !== chronikInstanzId && d.tage.length)
+      .sort((a, b) => Math.abs(a.jahr - rj) - Math.abs(b.jahr - rj) || b.jahr - a.jahr).slice(0, 4);
+    chronikVglAus = new Set([chronikInstanzId, ...nah.map(d => d.id)]);
+    chronikVglRef = chronikInstanzId;
+  }
+}
+
+// Kumulierte Punkte bis 23.12.: xk = Tage seit 20.11., xt = Markttag-Nr.
+function chrVglPunkte(d) {
+  const grenze = d.jahr + '-12-23';
+  let cum = 0;
+  return d.tage.filter(t => t.datum <= grenze).map((t, i) => {
+    cum += t.gesamt;
+    const [y, m, dd] = t.datum.split('-').map(Number);
+    return { datum: t.datum, cum, xt: i + 1,
+             xk: Math.round((Date.UTC(y, m - 1, dd) - Date.UTC(d.jahr, 10, 20)) / 864e5) };
+  });
+}
+function chrVglCumBis(pts, key, x) {
+  let c = 0;
+  pts.forEach(p => { if (p[key] <= x) c = p.cum; });
+  return c;
+}
+
+function chronikVglHTML() {
+  const ref = chronikVglDaten.find(d => d.id === chronikInstanzId);
+  const mitDaten = chronikVglDaten.filter(d => d.tage.length);
+  if (!ref || !ref.tage.length || mitDaten.length < 2 || !chronikVglAus) return '';
+  const kal = chronikVglModus === 'kal';
+  const key = kal ? 'xk' : 'xt';
+
+  const andere = mitDaten.filter(d => d.id !== ref.id).sort((a, b) => b.jahr - a.jahr);
+  const farbe = { [ref.id]: 'var(--gold)' };
+  andere.forEach((d, i) => { farbe[d.id] = CHR_VGL_FARBEN[i % CHR_VGL_FARBEN.length]; });
+  const mark = d => esc(String(d.jahr)) + (d.einBude ? '¹' : '');
+
+  const gewaehlt = [ref, ...andere.filter(d => chronikVglAus.has(d.id))];
+  const pts = {};
+  gewaehlt.forEach(d => { pts[d.id] = chrVglPunkte(d); });
+  const refPts = pts[ref.id];
+  if (!refPts.length) return '';
+
+  // ── Achsen ──
+  const alle = gewaehlt.flatMap(d => pts[d.id]);
+  const xmin = kal ? Math.min(...alle.map(p => p.xk)) - 1 : 0;
+  const xmax = kal ? 33 : Math.max(...alle.map(p => p.xt));      // 33 = 23.12.
+  const maxE = Math.ceil(Math.max(...gewaehlt.map(d => pts[d.id].length ? pts[d.id][pts[d.id].length - 1].cum : 0)) / 100);
+  const stepE = [2000, 5000, 10000, 20000].find(s => maxE / s <= 5) || 20000;
+  const yE   = Math.max(stepE, Math.ceil(maxE / stepE) * stepE);
+  const W = 340, H = 210, L = 42, R = 10, T = 10, B = 24;
+  const px = x => L + (x - xmin) / (xmax - xmin || 1) * (W - L - R);
+  const py = c => T + (1 - c / 100 / yE) * (H - T - B);
+
+  let svg = '<svg class="chr-vgl-svg" viewBox="0 0 ' + W + ' ' + H + '" role="img" aria-label="Kumulierter Umsatz im Jahresvergleich">';
+  for (let v = 0; v <= yE; v += stepE) {
+    const y = py(v * 100).toFixed(1);
+    svg += '<line x1="' + L + '" x2="' + (W - R) + '" y1="' + y + '" y2="' + y + '" style="stroke:var(--border);opacity:.5;stroke-width:1"/>' +
+           '<text x="' + (L - 4) + '" y="' + (+y + 3) + '" text-anchor="end" style="fill:var(--text3);font-size:9px">' + (v / 1000) + ' T€</text>';
+  }
+  const ticks = kal
+    ? [[5, '25.11.'], [11, '1.12.'], [18, '8.12.'], [25, '15.12.'], [33, '23.12.']].filter(t => t[0] >= xmin && t[0] <= xmax)
+    : Array.from({ length: Math.floor(xmax / 5) }, (_, i) => [(i + 1) * 5, String((i + 1) * 5)]);
+  ticks.forEach(t => {
+    svg += '<text x="' + px(t[0]).toFixed(1) + '" y="' + (H - 8) + '" text-anchor="middle" style="fill:var(--text3);font-size:9px">' + t[1] + '</text>';
+  });
+  // Vorjahre zuerst, Referenz zuletzt (liegt oben)
+  [...gewaehlt].reverse().forEach(d => {
+    const p = pts[d.id];
+    if (!p.length) return;
+    const start = kal ? [p[0].xk - 1, 0] : [0, 0];
+    const poly = [start, ...p.map(q => [q[key], q.cum])]
+      .map(q => px(q[0]).toFixed(1) + ',' + py(q[1]).toFixed(1)).join(' ');
+    const istRef = d.id === ref.id;
+    svg += '<polyline points="' + poly + '" style="fill:none;stroke:' + farbe[d.id] + ';stroke-width:' + (istRef ? 2.8 : 1.7) +
+           ';stroke-linejoin:round;stroke-linecap:round;opacity:' + (istRef ? 1 : .9) + '"/>';
+    const last = p[p.length - 1];
+    svg += '<circle cx="' + px(last[key]).toFixed(1) + '" cy="' + py(last.cum).toFixed(1) + '" r="' + (istRef ? 3.4 : 2.4) + '" style="fill:' + farbe[d.id] + '"/>';
+  });
+  svg += '</svg>';
+
+  // ── Chips ──
+  const chips = '<div class="chr-vgl-chips"><span class="chr-vgl-chip fix"><span class="chr-vgl-dot" style="background:var(--gold)"></span>' + mark(ref) + '</span>' +
+    andere.map(d => '<button class="chr-vgl-chip ' + (chronikVglAus.has(d.id) ? '' : 'aus') + '" onclick="chronikVglToggle(\'' + d.id + '\')">' +
+      '<span class="chr-vgl-dot" style="background:' + farbe[d.id] + '"></span>' + mark(d) + '</button>').join('') + '</div>';
+
+  // ── Tabelle: gleicher Stand ──
+  const refLetzt = refPts[refPts.length - 1];
+  const x0 = refLetzt[key];
+  const standTxt = kal ? 'Stand bis ' + refLetzt.datum.slice(8, 10) + '.' + refLetzt.datum.slice(5, 7) + '.' : 'Stand nach Tag ' + refPts.length;
+  const refStand = refLetzt.cum;
+  const refFertig = ref.status === 'abgeschlossen';
+  const zeilen = gewaehlt.map(d => {
+    const p = pts[d.id];
+    const stand = chrVglCumBis(p, key, x0);
+    const ende = p.length ? p[p.length - 1].cum : 0;
+    const istRef = d.id === ref.id;
+    // Noch laufende Saison, die den Stichtag des Referenzjahres nicht erreicht hat: kein fairer Vergleich
+    const unvollst = !istRef && d.status !== 'abgeschlossen' && p.length && p[p.length - 1][key] < x0;
+    if (unvollst) return '<tr><td>' + mark(d) + '</td><td>—</td><td>—</td><td>läuft</td></tr>';
+    let dl = '—';
+    if (!istRef && stand > 0) {
+      const pct = Math.round((refStand / stand - 1) * 100);
+      dl = '<span class="' + (pct >= 0 ? 'chr-vgl-pos' : 'chr-vgl-neg') + '">' + (pct >= 0 ? '▲ ' : '▼ ') + Math.abs(pct) + ' %</span>';
+    }
+    const endeTxt = istRef ? (refFertig ? eur(ende) : 'läuft') : eur(ende);
+    return '<tr class="' + (istRef ? 'ref' : '') + '"><td>' + mark(d) + '</td><td>' + eur(stand) + '</td><td>' + dl + '</td><td>' + endeTxt + '</td></tr>';
+  }).join('');
+  const tabelle = '<table class="chr-vgl-tbl"><thead><tr><th>Jahr</th><th>' + standTxt + '</th><th>' + esc(String(ref.jahr)) + ' vs.</th><th>Ende 23.12.</th></tr></thead><tbody>' + zeilen + '</tbody></table>';
+
+  const fuss = gewaehlt.some(d => d.einBude)
+    ? '<div class="chr-vgl-fuss">¹ nur eine Bude (Beerenweine); ab 2022 zwei Buden. Alle Werte Bar + EC, nur bis 23.12. (Heumarkt-Jahre liefen danach weiter).</div>'
+    : '<div class="chr-vgl-fuss">Alle Werte Bar + EC, nur bis 23.12.</div>';
+
+  return '<div class="chr-block chr-nopdf" id="chr-vgl"><div class="chr-block-titel">Vergleich mit Vorjahren</div>' +
+    '<div class="chr-vgl-modus"><button class="chr-vgl-btn ' + (kal ? 'active' : '') + '" onclick="chronikVglModusSetze(\'kal\')">Kalendertag</button>' +
+    '<button class="chr-vgl-btn ' + (kal ? '' : 'active') + '" onclick="chronikVglModusSetze(\'tag\')">Markttag</button></div>' +
+    svg + chips + tabelle + fuss + '</div>';
+}
+
+function chronikVglNeu() {
+  const w = document.getElementById('chr-vgl');
+  if (w) w.outerHTML = chronikVglHTML();
+}
+function chronikVglToggle(id) {
+  if (!chronikVglAus || id === chronikInstanzId) return;
+  if (chronikVglAus.has(id)) chronikVglAus.delete(id); else chronikVglAus.add(id);
+  chronikVglNeu();
+}
+function chronikVglModusSetze(m) {
+  chronikVglModus = m;
+  chronikVglNeu();
 }
 
 async function wechselChronikJahr(instanzId) {
@@ -6537,7 +6733,10 @@ function exportChronikPDF() {
   // Besatzung für die Kopfzeile (v6.84) – gleiches Muster wie marktName: aus dem DOM
   const besNamen  = sectionEl.querySelector('.chr-bes-alle')?.textContent || '';
   const heute     = new Date().toLocaleDateString('de-DE');
-  const contentHtml = sectionEl.innerHTML;
+  // Vergleichsblock (v6.93) bleibt draußen: die SVG-Kurven nutzen Theme-Variablen, die im Druckfenster fehlen
+  const klon = sectionEl.cloneNode(true);
+  klon.querySelectorAll('.chr-nopdf').forEach(n => n.remove());
+  const contentHtml = klon.innerHTML;
   const printHtml = `<!DOCTYPE html>
 <html lang="de"><head><meta charset="UTF-8">
 <title>${marktName} ${aktJahr}</title>
@@ -7973,6 +8172,12 @@ async function loadSaison() {
       umsatzMap[z.event_instanz_id] = (umsatzMap[z.event_instanz_id] || 0) + bar;
     });
     (buch || []).forEach(b => { umsatzMap[b.event_instanz_id] = (umsatzMap[b.event_instanz_id] || 0) + (b.betrag_cent||0); });
+    // v6.93: Archivjahre ohne Kassendaten – Gesamtumsatz aus umsatz_historie (nur wo noch nichts steht)
+    const { data: hist } = await sb.from('umsatz_historie').select('event_instanz_id, umsatz_cent')
+      .in('event_instanz_id', ids).is('geloescht_am', null);
+    const histSumme = {};
+    (hist || []).forEach(h => { histSumme[h.event_instanz_id] = (histSumme[h.event_instanz_id] || 0) + (h.umsatz_cent || 0); });
+    Object.keys(histSumme).forEach(id => { if (umsatzMap[id] == null) umsatzMap[id] = histSumme[id]; });
   }
 
   const gesamtUmsatz = Object.values(umsatzMap).reduce((s,v) => s+v, 0);
